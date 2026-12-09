@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from psycopg2 import sql
 from psycopg2.extras import execute_values
@@ -13,6 +14,7 @@ from pipeline.socrata import SocrataClient, build_where
 log = logging.getLogger(__name__)
 
 RAW_SCHEMA = "raw"
+SOURCE_TZ = ZoneInfo("America/Los_Angeles")  # data_loaded_at is SF local time
 
 
 def raw_table(dataset: Dataset) -> sql.Identifier:
@@ -45,6 +47,26 @@ def is_empty(conn, dataset: Dataset) -> bool:
     with conn.cursor() as cur:
         cur.execute(sql.SQL("SELECT NOT EXISTS (SELECT 1 FROM {})").format(raw_table(dataset)))
         return cur.fetchone()[0]
+
+
+def plan_window(
+    interval_start: datetime | None,
+    interval_end: datetime | None,
+    *,
+    full_refresh: bool,
+    table_empty: bool,
+) -> tuple[datetime | None, datetime | None]:
+    """Pick the data_loaded_at window for a run, as SF-local naive datetimes.
+
+    A full load (no window) runs when asked, when the raw table is empty, or when
+    there is no data interval. Otherwise the window is the run's data interval,
+    converted from its own (aware) time zone to SF local time.
+    """
+    if full_refresh or table_empty or interval_start is None or interval_end is None:
+        return None, None
+    return tuple(
+        ts.astimezone(SOURCE_TZ).replace(tzinfo=None) for ts in (interval_start, interval_end)
+    )
 
 
 def upsert_rows(conn, dataset: Dataset, rows: list[dict]) -> int:

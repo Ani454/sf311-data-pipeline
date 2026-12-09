@@ -1,7 +1,8 @@
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from pipeline.config import SF311
-from pipeline.load import ensure_raw_table, is_empty, load, upsert_rows
+from pipeline.load import ensure_raw_table, is_empty, load, plan_window, upsert_rows
 
 
 class FakeClient:
@@ -59,3 +60,21 @@ def test_is_empty(pg):
     assert is_empty(pg, SF311)
     upsert_rows(pg, SF311, [req("1")])
     assert not is_empty(pg, SF311)
+
+
+# --- plan_window -------------------------------------------------------------------
+
+UTC = ZoneInfo("UTC")
+START, END = datetime(2026, 12, 8, 14, tzinfo=UTC), datetime(2026, 12, 9, 14, tzinfo=UTC)
+
+
+def test_window_is_data_interval_in_sf_local_time():
+    assert plan_window(START, END, full_refresh=False, table_empty=False) == (
+        datetime(2026, 12, 8, 6), datetime(2026, 12, 9, 6),
+    )
+
+
+def test_full_load_when_requested_empty_or_no_interval():
+    assert plan_window(START, END, full_refresh=True, table_empty=False) == (None, None)
+    assert plan_window(START, END, full_refresh=False, table_empty=True) == (None, None)
+    assert plan_window(None, None, full_refresh=False, table_empty=False) == (None, None)
