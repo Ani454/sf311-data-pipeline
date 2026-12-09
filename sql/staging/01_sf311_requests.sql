@@ -4,10 +4,23 @@ CREATE SCHEMA IF NOT EXISTS staging;
 
 DROP VIEW IF EXISTS staging.sf311_requests;
 CREATE VIEW staging.sf311_requests AS
+WITH typed AS (
+    SELECT
+        r.*,
+        NULLIF(requested_datetime, '')::timestamp  AS requested_ts,
+        NULLIF(closed_date, '')::timestamp         AS closed_ts,
+        NULLIF(data_loaded_at, '')::timestamp      AS loaded_ts
+    FROM raw.sf311 r
+)
 SELECT
     service_request_id,
-    NULLIF(requested_datetime, '')::timestamp                AS requested_at,
-    NULLIF(closed_date, '')::timestamp                       AS closed_at,
+    requested_ts                                             AS requested_at,
+    -- The source has close dates before the request was opened, an 1899
+    -- placeholder, and dates after the row was published. Keep a close date
+    -- only if it falls between the request and publication; flag the rest.
+    CASE WHEN closed_ts BETWEEN requested_ts AND loaded_ts THEN closed_ts END AS closed_at,
+    (closed_ts IS NOT NULL
+        AND closed_ts NOT BETWEEN requested_ts AND loaded_ts)   AS has_invalid_close_date,
     NULLIF(updated_datetime, '')::timestamp                  AS updated_at,
     status_description                                       AS status,
     status_notes,
@@ -23,10 +36,8 @@ SELECT
     NULLIF(lat, '')::double precision                        AS latitude,
     NULLIF(long, '')::double precision                       AS longitude,
     source,
-    CASE
-        WHEN NULLIF(closed_date, '')::timestamp >= NULLIF(requested_datetime, '')::timestamp
-        THEN EXTRACT(EPOCH FROM NULLIF(closed_date, '')::timestamp
-                              - NULLIF(requested_datetime, '')::timestamp) / 3600.0
+    CASE WHEN closed_ts BETWEEN requested_ts AND loaded_ts
+         THEN EXTRACT(EPOCH FROM closed_ts - requested_ts) / 3600.0
     END                                                      AS hours_to_close,
-    NULLIF(data_loaded_at, '')::timestamp                    AS source_loaded_at
-FROM raw.sf311;
+    loaded_ts                                                AS source_loaded_at
+FROM typed;
