@@ -29,6 +29,7 @@ x-airflow-common: &airflow-common
     - ./airflow/dags:/opt/airflow/dags
     - ./pipeline:/opt/airflow/pipeline
     - ./sql:/opt/airflow/sql
+    - ./tests:/opt/airflow/tests
     - airflow-logs:/opt/airflow/logs
   depends_on: &airflow-depends
     postgres:
