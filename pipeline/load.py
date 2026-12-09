@@ -35,6 +35,9 @@ def ensure_raw_table(conn, dataset: Dataset) -> None:
     ]
     cols.append(sql.SQL("_ingested_at timestamptz NOT NULL DEFAULT now()"))
     with conn.cursor() as cur:
+        # The DAG loads datasets in parallel, and concurrent CREATE ... IF NOT EXISTS
+        # can still collide in the catalog; serialize it (lock held until commit).
+        cur.execute("SELECT pg_advisory_xact_lock(hashtext('pipeline.ensure_raw_table'))")
         cur.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(RAW_SCHEMA)))
         cur.execute(
             sql.SQL("CREATE TABLE IF NOT EXISTS {} ({})").format(

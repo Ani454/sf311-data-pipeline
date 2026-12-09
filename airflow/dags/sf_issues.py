@@ -11,11 +11,24 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pendulum
-from airflow.providers.postgres.hooks.postgres import PostgresHook
-from airflow.sdk import Param, dag, task
+from airflow.sdk import Connection, Param, dag, task
 from airflow.timetables.interval import CronDataIntervalTimetable
 
 CONN_ID = "sf_issues_db"
+
+
+def warehouse_conn():
+    """A psycopg2 connection to the warehouse.
+
+    Not PostgresHook.get_conn(): recent Postgres providers return a psycopg 3
+    connection, and the pipeline code is written for psycopg2.
+    """
+    import psycopg2
+
+    c = Connection.get(CONN_ID)
+    return psycopg2.connect(
+        host=c.host, port=c.port or 5432, dbname=c.schema, user=c.login, password=c.password
+    )
 
 
 @dag(
@@ -38,7 +51,7 @@ def sf_issues():
         from pipeline.config import DATASETS
 
         dataset = DATASETS[name]
-        conn = PostgresHook(postgres_conn_id=CONN_ID).get_conn()
+        conn = warehouse_conn()
         try:
             load.ensure_raw_table(conn, dataset)
             conn.commit()
@@ -56,7 +69,7 @@ def sf_issues():
     def build_marts():
         from pipeline import transform
 
-        conn = PostgresHook(postgres_conn_id=CONN_ID).get_conn()
+        conn = warehouse_conn()
         try:
             transform.build(conn)
         finally:
